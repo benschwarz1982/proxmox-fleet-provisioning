@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/cli"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/cli"
 )
 
 func main() {

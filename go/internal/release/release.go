@@ -21,8 +21,8 @@ import (
 	pgperrors "github.com/ProtonMail/go-crypto/openpgp/errors"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/config"
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/httpx"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/config"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/httpx"
 )
 
 // ISO is a stock ISO and its expected SHA-256.

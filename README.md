@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/benschwarz1982/proxmox-fleet-provisioning/actions/workflows/ci.yml"><img src="https://github.com/benschwarz1982/proxmox-fleet-provisioning/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/modul-i-ch-190/proxmox-fleet-provisioning/actions/workflows/ci.yml"><img src="https://github.com/modul-i-ch-190/proxmox-fleet-provisioning/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/go-1.27-blue.svg" alt="Go 1.27">
   <img src="https://img.shields.io/badge/Proxmox%20VE-9.x-orange.svg" alt="Proxmox VE 9.x">
@@ -237,7 +237,7 @@ reach iLO (HTTPS), Azure Blob and `enterprise.proxmox.com`.
 
 1. Build the image from a clone of this repository:
    ```sh
-   git clone https://github.com/benschwarz1982/proxmox-fleet-provisioning.git
+   git clone https://github.com/modul-i-ch-190/proxmox-fleet-provisioning.git
    cd proxmox-fleet-provisioning
    docker build -t pvefleetctl go
    ```

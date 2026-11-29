@@ -1,4 +1,4 @@
-module github.com/benschwarz1982/proxmox-fleet-provisioning/go
+module github.com/modul-i-ch-190/proxmox-fleet-provisioning/go
 
 go 1.27.4
 

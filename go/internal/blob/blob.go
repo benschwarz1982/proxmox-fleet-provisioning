@@ -14,7 +14,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/httpx"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/httpx"
 )
 
 // Store is one container.
