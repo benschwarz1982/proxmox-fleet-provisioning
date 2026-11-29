@@ -35,6 +35,7 @@ type fake struct {
 	calls       []string
 	insertFails bool
 	setFails    bool // PATCH to Continuous is refused
+	orderFails  bool // PATCH of BootOrder is refused
 	clearFails  int  // PATCHes to Disabled that fail with 400 first
 }
 
@@ -51,6 +52,10 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Boot redfish.Boot }
 		_ = json.Unmarshal(body, &in)
 		if in.Boot.OverrideEnabled == "Continuous" && f.setFails {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if in.Boot.Order != nil && f.orderFails {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -297,5 +302,15 @@ func TestRunClearsOverrideWhenCancelledAfterReset(t *testing.T) {
 	}
 	if f.boot.OverrideEnabled != "Disabled" {
 		t.Fatalf("override left at %s", f.boot.OverrideEnabled)
+	}
+}
+
+func TestRunContinuesWhenBootOrderIsRefused(t *testing.T) {
+	f := &fake{model: Model, power: "On", orderFails: true, boot: redfish.Boot{Order: []string{"Boot0001", "Boot0002"}}}
+	if err := setup(t, f).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !f.called("POST "+redfish.Reset) || f.boot.OverrideEnabled != "Disabled" {
+		t.Fatal("a refused BootOrder must not stop the install")
 	}
 }

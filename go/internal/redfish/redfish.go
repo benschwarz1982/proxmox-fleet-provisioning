@@ -39,6 +39,10 @@ type Client struct {
 func New(base, user, password string) *Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	// iLO drops idle connections quickly, and a PATCH or POST on a dropped
+	// keep-alive connection fails with EOF (Go only retries idempotent
+	// requests). A fresh connection per request avoids that.
+	tr.DisableKeepAlives = true
 	return &Client{base: base, user: user, password: password, http: &http.Client{
 		Transport: tr,
 		Timeout:   20 * time.Second,

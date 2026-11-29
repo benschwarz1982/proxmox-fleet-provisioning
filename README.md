@@ -124,7 +124,11 @@ unset key
 ```
 
 The check in the middle must print `TLS1_2  True`. The last command prints
-the SAS token; put it straight into the secret, not into chats or files.
+the SAS token - one line like
+`se=2027-05-31&sp=cw&spr=https&sv=2026-04-06&sr=c&sig=...`. Use it exactly
+as printed: nothing in front of it (no `?`, no extra `sv=`), no quotes,
+nothing cut off at the end. Put it straight into the secret, not into
+chats or files.
 The account key is only needed for these commands and is never stored
 anywhere else.
 
@@ -194,7 +198,7 @@ Entered when starting a deployment.
 | `PVE_DOMAIN` | optional | `example.internal` |
 | `PVE_MAILTO` | optional | `admin@example.internal` |
 | `AZURE_STORAGE_ACCOUNT` | optional | Storage account name |
-| `AZURE_SAS_TOKEN` | **yes** | Container SAS token, create + write only |
+| `AZURE_SAS_TOKEN` | **yes** | Container SAS token, create + write only, exactly as `az` prints it (`se=...&sp=cw&...&sig=...`) |
 
 *optional*: may be a plain variable; storing it as a secret keeps it masked
 in public logs.
@@ -270,10 +274,18 @@ reach iLO (HTTPS), Azure Blob and `enterprise.proxmox.com`.
    PVE_DOMAIN=example.internal
    PVE_MAILTO=admin@example.internal
    AZURE_STORAGE_ACCOUNT=<account>
-   AZURE_SAS_TOKEN=sv=...
+   AZURE_SAS_TOKEN=se=2027-05-31&sp=cw&spr=https&sv=2026-04-06&sr=c&sig=...
    ILO_BLOCKED_PORTS=4411
    ```
-   It holds passwords: restrict it (`chmod 600 ~/pve-fleet.env`).
+   It holds passwords: restrict it (`chmod 600 ~/pve-fleet.env`), and never
+   paste it into chats or tickets. To put the token in without typing it,
+   copy the line `az` printed and run on macOS:
+   ```sh
+   sed -i '' '/^AZURE_SAS_TOKEN=/d' ~/pve-fleet.env
+   printf 'AZURE_SAS_TOKEN=%s\n' "$(pbpaste)" >> ~/pve-fleet.env
+   ```
+   On Linux use `sed -i '/^AZURE_SAS_TOKEN=/d'` and `xclip -o -sel clip`
+   instead of `pbpaste`.
 3. Run it - macOS/Linux:
    ```sh
    docker run --rm --env-file ~/pve-fleet.env pvefleetctl pvefleetctl provision

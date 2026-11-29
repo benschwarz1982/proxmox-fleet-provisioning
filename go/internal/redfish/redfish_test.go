@@ -47,3 +47,10 @@ func TestDo(t *testing.T) {
 		t.Fatal("wrong password must fail")
 	}
 }
+
+func TestNoKeepAlives(t *testing.T) {
+	c := New("https://ilo.invalid", "u", "p")
+	if tr, ok := c.http.Transport.(*http.Transport); !ok || !tr.DisableKeepAlives {
+		t.Fatal("iLO requests must not reuse connections")
+	}
+}
