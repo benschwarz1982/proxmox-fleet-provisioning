@@ -141,6 +141,12 @@ anywhere else.
 - **Local run** - put the same settings into an env file instead (see
   [Local run](#local-run-macos-linux-windows)).
 
+`AZURE_STORAGE_ACCOUNT` and `AZURE_SAS_TOKEN` belong together: after
+creating a new storage account, update **both** - in `pve-fleet` and in
+every local env file. Keep each setting in one place only: the workflow
+uses a variable before a secret of the same name, so an old variable hides
+a corrected secret.
+
 ### 3. Check before the first run
 
 - [ ] The server is an HPE ProLiant DL160 Gen10 (anything else is refused).
@@ -153,6 +159,8 @@ anywhere else.
       Network**, or `/redfish/v1/Systems/1/EthernetInterfaces/`).
 - [ ] The system disk model matches `PVE_DISK_MODEL`, and it is the only
       disk of that model.
+- [ ] `AZURE_STORAGE_ACCOUNT` names the current storage account and
+      `AZURE_SAS_TOKEN` was generated for it.
 - [ ] Nothing on the server's disk needs to be kept - it is wiped.
 
 ### 4. Deploy
@@ -334,7 +342,10 @@ from the container occasionally.
 
 **SAS token** - the token expires; regenerate it before then (see
 [Quick start](#quick-start)) and update the secret. The account key is only
-needed for that command and is never stored in the pipeline.
+needed for that command and is never stored in the pipeline. If a token
+leaked, renew the account key it was signed with (`az storage account keys
+renew --key key1`) - that invalidates every token signed with it; sign the
+new token with the other key first.
 
 ## Troubleshooting
 
@@ -348,6 +359,7 @@ then it must be cleared in iLO before the server reboots.
 | `lookup ilo.example.com ... no such host` | Placeholder values still in the settings | Set the real values (local run: the env file) |
 | `GET /redfish/v1/Systems/1/: context deadline exceeded` | iLO not reachable from where the run starts | Check with `curl -sk https://<ilo-host>:<port>/redfish/v1/`; use a network that reaches iLO |
 | `AZURE_SAS_TOKEN ... malformed`, `lacks "sig"`, `sets ... twice` | Token changed while copying (prefix, quotes, cut off) | Paste it exactly as `az` printed it |
+| `lookup <account>.blob.core.windows.net ... no such host` | `AZURE_STORAGE_ACCOUNT` names a storage account that does not exist (e.g. a deleted one) | Set the current account name - and the token generated for it |
 | `upload of ... failed: HTTP 403` | SAS token invalid: wrong account, signed with a renewed key, expired, missing create/write | Generate a new token (see [Quick start](#1-azure-storage)) |
 | `an iLO Remote Console holds the virtual CD/DVD drive` or `MaxVirtualMediaConnectionEstablished` | A Remote Console has the virtual drive connected (`ConnectedVia: Applet`) | Disconnect the drive in that console (**Virtual Drives**), close it, or reset iLO (**Information → Diagnostics → Reset iLO**; the servers keep running) |
 | `downloaded ISO has SHA-256 ..., expected ...` | Proxmox throttles the runner's network | Seed the Blob mirror from another network (see [Operations](#operations)) |
