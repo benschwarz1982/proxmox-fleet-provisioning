@@ -94,21 +94,62 @@ flowchart LR
 
 ## Quick start
 
-1. **Azure** - create the storage account and the `iso` container
-   (anonymous blob read), then generate a create+write SAS token:
-   ```sh
-   az storage container generate-sas --account-name <account> --name iso \
-     --permissions cw --expiry <yyyy-mm-dd> --account-key <key> -o tsv
-   ```
-2. **GitHub environment** - **Settings → Environments → New environment
-   `pve-fleet`**, restrict **Deployment branches** to `main`, optionally add
-   **Required reviewers**.
-3. **Settings** - add the [required settings](#required-fleet-wide) to
-   `pve-fleet`.
-4. **Deploy** - **Actions → Deploy Proxmox VE → Run workflow**, enter
-   hostname, IP and iLO URL, approve the deployment.
-5. **Finish** - after ~20 minutes log in at `https://<ip>:8006` as `root`,
-   then eject the virtual media in iLO (**Virtual Media → Eject**).
+### 1. Azure storage
+
+Run once, e.g. in Azure Cloud Shell or with a local `az` (replace the
+values in `<...>`). New storage accounts block anonymous access by default;
+the ISO container needs it because iLO mounts the ISO by URL.
+
+```sh
+az storage account create -g <resource-group> -n <account> -l <region> \
+  --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 \
+  --allow-blob-public-access true --allow-shared-key-access true
+key=$(az storage account keys list -g <resource-group> -n <account> --query "[0].value" -o tsv)
+az storage container create --account-name <account> --account-key "$key" \
+  --name iso --public-access blob
+az storage container generate-sas --account-name <account> --account-key "$key" \
+  --name iso --permissions cw --https-only --expiry <yyyy-mm-dd> -o tsv
+```
+
+The last command prints the SAS token (`AZURE_SAS_TOKEN`). The account
+key is only needed for these commands and is never stored anywhere else.
+
+### 2. Settings
+
+- **GitHub** - **Settings → Environments → New environment `pve-fleet`**,
+  restrict **Deployment branches** to `main`, optionally add **Required
+  reviewers**, then add the [required settings](#required-fleet-wide).
+- **Local run** - put the same settings into an env file instead (see
+  [Local run](#local-run-macos-linux-windows)).
+
+### 3. Check before the first run
+
+- [ ] The server is an HPE ProLiant DL160 Gen10 (anything else is refused).
+- [ ] iLO answers on `https://<ilo-host>:<port>/redfish/v1/` from where
+      the run starts (GitHub-hosted runner or your machine).
+- [ ] `ILO_USER` may use virtual media, power control and boot settings.
+- [ ] `ILO_BLOCKED_PORTS` lists every iLO port of non-Proxmox systems
+      behind the same iLO host.
+- [ ] `PVE_NIC_INDEX` is the cabled NIC (iLO: **System Information →
+      Network**, or `/redfish/v1/Systems/1/EthernetInterfaces/`).
+- [ ] The system disk model matches `PVE_DISK_MODEL`, and it is the only
+      disk of that model.
+- [ ] Nothing on the server's disk needs to be kept - it is wiped.
+
+### 4. Deploy
+
+- **GitHub** - **Actions → Deploy Proxmox VE → Run workflow**, enter
+  hostname, IP and iLO URL, approve the deployment.
+- **Local** - `docker run ... pvefleetctl provision` (see
+  [Local run](#local-run-macos-linux-windows)).
+
+The first run downloads the stock ISO (~1.6 GB). If Proxmox throttles a
+hosted runner, seed the Blob mirror once (see [Operations](#operations)).
+
+### 5. Finish
+
+After ~20 minutes log in at `https://<ip>:8006` as `root`, then eject the
+virtual media in iLO (**Virtual Media → Eject**).
 
 ## Configuration
 
@@ -187,6 +228,53 @@ with the commit SHA, to the project registry) → `deploy` (runs that image).
    (they default to harmless placeholders), then start the manual
    `deploy:pve` job.
 
+### Local run (macOS, Linux, Windows)
+
+Runs the same container image on your machine - no pipeline needed. It
+needs Docker (Docker Desktop on macOS/Windows, Docker Engine on Linux),
+the image runs natively on Intel/AMD and Apple Silicon. Your machine must
+reach iLO (HTTPS), Azure Blob and `enterprise.proxmox.com`.
+
+1. Build the image from a clone of this repository:
+   ```sh
+   git clone https://github.com/benschwarz1982/proxmox-fleet-provisioning.git
+   cd proxmox-fleet-provisioning
+   docker build -t pvefleetctl go
+   ```
+2. Create an env file **outside the repository**, e.g. `~/pve-fleet.env`,
+   with one `NAME=value` per line, no quotes (all
+   [required settings](#required-fleet-wide) plus the per-run values):
+   ```sh
+   PVE_HOSTNAME=pve-node15
+   PVE_STATIC_IP=192.0.2.35/24
+   ILO_URL=https://ilo.example.com:4415
+   ILO_USER=ilo-admin
+   ILO_PASSWORD=...
+   PVE_ROOT_PASSWORD=...
+   PVE_GATEWAY=192.0.2.1
+   PVE_DNS=198.51.100.10
+   PVE_DOMAIN=example.internal
+   PVE_MAILTO=admin@example.internal
+   AZURE_STORAGE_ACCOUNT=<account>
+   AZURE_SAS_TOKEN=sv=...
+   ILO_BLOCKED_PORTS=4411
+   ```
+   It holds passwords: restrict it (`chmod 600 ~/pve-fleet.env`).
+3. Run it - macOS/Linux:
+   ```sh
+   docker run --rm --env-file ~/pve-fleet.env pvefleetctl pvefleetctl provision
+   ```
+   Windows (PowerShell):
+   ```powershell
+   docker run --rm --env-file "$HOME\pve-fleet.env" pvefleetctl pvefleetctl provision
+   ```
+
+Keep the terminal open and the machine awake until the run ends (~6-10
+minutes, longer when the ISO is built): it clears the boot override about
+5 minutes after the reset. Ctrl+C clears the override too. Unlike the
+GitHub workflow, nothing stops two local runs against the same server -
+start one at a time.
+
 ## Operations
 
 **New Proxmox releases** are picked up automatically within the configured
@@ -198,8 +286,8 @@ release a run would use with its verified SHA-256 (from the image, so the
 Proxmox key is in place); check the download against it:
 
 ```sh
-docker run --rm pvefleetctl:ci pvefleetctl release
-sha256sum proxmox-ve_<version>.iso
+docker run --rm pvefleetctl pvefleetctl release
+sha256sum proxmox-ve_<version>.iso   # macOS: shasum -a 256, Windows: Get-FileHash
 az storage blob upload --account-name <account> --container-name iso \
   --name proxmox-ve_<version>.iso --file proxmox-ve_<version>.iso --account-key <key>
 ```
