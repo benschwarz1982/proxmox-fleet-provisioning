@@ -188,7 +188,11 @@ func (r *Runner) Run(ctx context.Context) error {
 		r.Log("BootOrder already has the disk entries last: %v", order)
 	} else {
 		r.Log("Reordered BootOrder: %v", order)
-		if err := r.ILO.Patch(ctx, redfish.System, map[string]any{"Boot": redfish.Boot{Order: order}}); err != nil {
+		err := r.ILO.Patch(ctx, redfish.System, map[string]any{"Boot": redfish.Boot{Order: order}})
+		if _, refused := errors.AsType[*redfish.StatusError](err); refused {
+			// Only an extra safeguard on top of the override: continue.
+			r.Log("WARNING: iLO refused the new BootOrder (%v) - continuing with the boot override alone.", err)
+		} else if err != nil {
 			return r.abort(ctx, err)
 		}
 	}
