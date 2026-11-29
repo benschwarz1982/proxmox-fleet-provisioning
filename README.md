@@ -96,23 +96,37 @@ flowchart LR
 
 ### 1. Azure storage
 
-Run once, e.g. in Azure Cloud Shell or with a local `az` (replace the
-values in `<...>`). New storage accounts block anonymous access by default;
-the ISO container needs it because iLO mounts the ISO by URL.
+Run once, e.g. in Azure Cloud Shell or with a local `az`. Adjust the four
+values in the first lines, then copy and paste the **whole block** at
+once: it sets the values first and reuses them in every command. New
+storage accounts block anonymous access by default; the ISO container
+needs it because iLO mounts the ISO by URL.
 
 ```sh
-az storage account create -g <resource-group> -n <account> -l <region> \
+RG=rg-example                # resource group (must exist)
+SA=stpvefleetexample         # storage account: 3-24 lowercase letters/digits
+LOC=switzerlandnorth         # Azure region
+EXPIRY=2027-05-31            # SAS token expiry (yyyy-mm-dd)
+
+az storage account create -g "$RG" -n "$SA" -l "$LOC" \
   --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 \
-  --allow-blob-public-access true --allow-shared-key-access true
-key=$(az storage account keys list -g <resource-group> -n <account> --query "[0].value" -o tsv)
-az storage container create --account-name <account> --account-key "$key" \
-  --name iso --public-access blob
-az storage container generate-sas --account-name <account> --account-key "$key" \
-  --name iso --permissions cw --https-only --expiry <yyyy-mm-dd> -o tsv
+  --allow-blob-public-access true --allow-shared-key-access true -o none
+key=$(az storage account keys list -g "$RG" -n "$SA" \
+  --query "[0].value" -o tsv)
+az storage container create --account-name "$SA" --account-key "$key" \
+  -n iso --public-access blob -o none
+az storage account show -g "$RG" -n "$SA" \
+  --query "{tls:minimumTlsVersion,anonymousRead:allowBlobPublicAccess}" -o tsv
+echo "SAS token (AZURE_SAS_TOKEN):"
+az storage container generate-sas --account-name "$SA" --account-key "$key" \
+  -n iso --permissions cw --https-only --expiry "$EXPIRY" -o tsv
+unset key
 ```
 
-The last command prints the SAS token (`AZURE_SAS_TOKEN`). The account
-key is only needed for these commands and is never stored anywhere else.
+The check in the middle must print `TLS1_2  True`. The last command prints
+the SAS token; put it straight into the secret, not into chats or files.
+The account key is only needed for these commands and is never stored
+anywhere else.
 
 ### 2. Settings
 
@@ -288,8 +302,12 @@ Proxmox key is in place); check the download against it:
 ```sh
 docker run --rm pvefleetctl pvefleetctl release
 sha256sum proxmox-ve_<version>.iso   # macOS: shasum -a 256, Windows: Get-FileHash
-az storage blob upload --account-name <account> --container-name iso \
-  --name proxmox-ve_<version>.iso --file proxmox-ve_<version>.iso --account-key <key>
+RG=rg-example; SA=stpvefleetexample; ISO=proxmox-ve_9.3-1.iso
+key=$(az storage account keys list -g "$RG" -n "$SA" \
+  --query "[0].value" -o tsv)
+az storage blob upload --account-name "$SA" --account-key "$key" \
+  -c iso -n "$ISO" -f "$ISO"
+unset key
 ```
 
 If even `SHA256SUMS` can't be fetched, runs fall back to `release.Fallback`
