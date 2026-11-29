@@ -1,8 +1,7 @@
+# Local builds and leftovers of manual runs
+/go/pvefleetctl
 *.iso
 answer.toml
-__pycache__/
+# GitLab CI
 .cache/
-report.xml
 gl-code-quality-report.json
-.pytest_cache/
-.ruff_cache/
