@@ -28,6 +28,7 @@ reboots the host into a fully unattended installation.
 - [Configuration](#configuration)
 - [Usage](#usage)
 - [Operations](#operations)
+- [Troubleshooting](#troubleshooting)
 - [Security](#security)
 - [Design notes](#design-notes)
 - [Limitations](#limitations)
@@ -334,6 +335,31 @@ from the container occasionally.
 **SAS token** - the token expires; regenerate it before then (see
 [Quick start](#quick-start)) and update the secret. The account key is only
 needed for that command and is never stored in the pipeline.
+
+## Troubleshooting
+
+Every error before "Setting a persistent boot override" leaves the server
+untouched. After that, a failure tries to clear the override again: the log
+says "Boot override cleared." - or "could not clear the boot override", and
+then it must be cleared in iLO before the server reboots.
+
+| Error | Cause | Fix |
+|---|---|---|
+| `lookup ilo.example.com ... no such host` | Placeholder values still in the settings | Set the real values (local run: the env file) |
+| `GET /redfish/v1/Systems/1/: context deadline exceeded` | iLO not reachable from where the run starts | Check with `curl -sk https://<ilo-host>:<port>/redfish/v1/`; use a network that reaches iLO |
+| `AZURE_SAS_TOKEN ... malformed`, `lacks "sig"`, `sets ... twice` | Token changed while copying (prefix, quotes, cut off) | Paste it exactly as `az` printed it |
+| `upload of ... failed: HTTP 403` | SAS token invalid: wrong account, signed with a renewed key, expired, missing create/write | Generate a new token (see [Quick start](#1-azure-storage)) |
+| `an iLO Remote Console holds the virtual CD/DVD drive` or `MaxVirtualMediaConnectionEstablished` | A Remote Console has the virtual drive connected (`ConnectedVia: Applet`) | Disconnect the drive in that console (**Virtual Drives**), close it, or reset iLO (**Information → Diagnostics → Reset iLO**; the servers keep running) |
+| `downloaded ISO has SHA-256 ..., expected ...` | Proxmox throttles the runner's network | Seed the Blob mirror from another network (see [Operations](#operations)) |
+| `could not clear the boot override ... clear it in iLO NOW` | iLO kept refusing the change | In iLO: **Boot Order → boot override → None**, otherwise the installer's own reboot starts the install again |
+
+To see what holds the virtual CD (asks for the iLO password):
+
+```sh
+ILO=https://<ilo-host>:<port>
+curl -sk -u <ilo-user> "$ILO/redfish/v1/Managers/1/VirtualMedia/2/" \
+  | grep -oE '"(Inserted|ConnectedVia)":[^,]*'
+```
 
 ## Security
 

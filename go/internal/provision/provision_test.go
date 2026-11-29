@@ -141,7 +141,7 @@ func setup(t *testing.T, f *fake) *Runner {
 			"PVE_HOSTNAME": "pve-node14", "PVE_STATIC_IP": "192.0.2.34/24", "ILO_URL": srv.URL,
 			"ILO_USER": "admin", "ILO_PASSWORD": "pw", "PVE_ROOT_PASSWORD": "correct horse",
 			"PVE_GATEWAY": "192.0.2.1", "PVE_DNS": "198.51.100.10", "PVE_DOMAIN": "example.internal",
-			"PVE_MAILTO": "admin@example.internal", "AZURE_STORAGE_ACCOUNT": "stisos", "AZURE_SAS_TOKEN": "sig=secret",
+			"PVE_MAILTO": "admin@example.internal", "AZURE_STORAGE_ACCOUNT": "stisos", "AZURE_SAS_TOKEN": "se=2027-05-31&sp=cw&sv=2026-04-06&sr=c&sig=secret",
 			"PROXMOX_ISO_BASE_URL": srv.URL + "/proxmox/",
 		}[k]
 	})
@@ -312,5 +312,16 @@ func TestRunContinuesWhenBootOrderIsRefused(t *testing.T) {
 	}
 	if !f.called("POST "+redfish.Reset) || f.boot.OverrideEnabled != "Disabled" {
 		t.Fatal("a refused BootOrder must not stop the install")
+	}
+}
+
+func TestRunRefusesDriveHeldByRemoteConsole(t *testing.T) {
+	f := &fake{model: Model, power: "On", media: redfish.VirtualMedia{Inserted: true, Image: "irc://", ConnectedVia: "Applet"}}
+	err := setup(t, f).Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "Remote Console") {
+		t.Fatalf("got %v", err)
+	}
+	if f.called("PATCH "+redfish.System) || len(f.blobs) != 0 {
+		t.Error("nothing may be downloaded or changed while the drive is held")
 	}
 }

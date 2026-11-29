@@ -27,6 +27,9 @@ import (
 // Model is the only hardware this tool provisions.
 const Model = "ProLiant DL160 Gen10"
 
+var errRemoteConsole = errors.New("an iLO Remote Console holds the virtual CD/DVD drive - disconnect it there " +
+	"(Virtual Drives), close the console, or reset iLO, then run again")
+
 // Timing of the boot override handling. The installer reboots into the
 // new system partway through, and a Continuous override applies to every
 // boot - so it is cleared after ClearAfter (past even a slow virtual-media
@@ -126,6 +129,17 @@ func (r *Runner) Run(ctx context.Context) error {
 	macFilter := "*" + strings.ReplaceAll(nic.MACAddress, ":", "")
 	r.Log("NIC MAC: %s -> filter %s", nic.MACAddress, macFilter)
 
+	// Checked before anything is downloaded or changed: a Remote Console
+	// that holds the virtual CD makes InsertMedia fail, and Redfish cannot
+	// release it.
+	var cd redfish.VirtualMedia
+	if err := r.ILO.Get(ctx, redfish.VirtualCD, &cd); err != nil {
+		return err
+	}
+	if cd.ConnectedVia == "Applet" {
+		return errRemoteConsole
+	}
+
 	r.step("Rendering answer.toml")
 	answerTOML, err := answer.Render(answer.Values{
 		Keyboard: c.Keyboard, Country: c.Country, FQDN: c.FQDN(), Mailto: c.Mailto, Timezone: c.Timezone,
@@ -189,7 +203,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	} else {
 		r.Log("Reordered BootOrder: %v", order)
 		err := r.ILO.Patch(ctx, redfish.System, map[string]any{"Boot": redfish.Boot{Order: order}})
-		if _, refused := errors.AsType[*redfish.StatusError](err); refused {
+		if se, ok := errors.AsType[*redfish.StatusError](err); ok && se.Status >= 400 && se.Status < 500 {
 			// Only an extra safeguard on top of the override: continue.
 			r.Log("WARNING: iLO refused the new BootOrder (%v) - continuing with the boot override alone.", err)
 		} else if err != nil {
@@ -198,12 +212,25 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 
 	r.step("Mounting the custom ISO as virtual CD")
-	// Best effort: the slot may be empty already.
-	if err := r.ILO.Post(ctx, redfish.EjectMedia, map[string]any{}); err != nil {
-		r.Log("(nothing to eject, or eject failed - continuing: %v)", err)
+	// Re-read: the ISO build may have taken minutes. Eject only what is
+	// mounted (an empty drive answers the eject with a meaningless error).
+	cd = redfish.VirtualMedia{}
+	if err := r.ILO.Get(ctx, redfish.VirtualCD, &cd); err != nil {
+		return r.abort(ctx, err)
+	}
+	if cd.ConnectedVia == "Applet" {
+		return r.abort(ctx, errRemoteConsole)
+	}
+	if cd.Inserted {
+		if err := r.ILO.Post(ctx, redfish.EjectMedia, map[string]any{}); err != nil {
+			r.Log("(eject of the previous media failed - continuing: %v)", err)
+		}
 	}
 	isoURL := r.Store.URL(isoName)
 	if err := r.ILO.Post(ctx, redfish.InsertMedia, map[string]any{"Image": isoURL}); err != nil {
+		if se, ok := errors.AsType[*redfish.StatusError](err); ok && strings.HasSuffix(se.MessageID, "MaxVirtualMediaConnectionEstablished") {
+			err = fmt.Errorf("%w - another virtual media connection (e.g. an iLO Remote Console) uses the drive; close it or reset iLO", err)
+		}
 		return r.abort(ctx, err)
 	}
 	if err := r.waitForMedia(ctx, isoURL); err != nil {

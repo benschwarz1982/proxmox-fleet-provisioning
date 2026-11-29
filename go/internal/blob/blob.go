@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/httpx"
@@ -117,7 +118,12 @@ func (s Store) Upload(ctx context.Context, name, label, path string) error {
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("upload of %s failed: HTTP %d %s", label, resp.StatusCode, resp.Header.Get("x-ms-error-code"))
+		msg := fmt.Sprintf("upload of %s failed: HTTP %d %s", label, resp.StatusCode, resp.Header.Get("x-ms-error-code"))
+		if resp.StatusCode == http.StatusForbidden {
+			msg += " - check AZURE_SAS_TOKEN (exactly as az printed it, permissions create+write, not expired, " +
+				"signed with a current key of AZURE_STORAGE_ACCOUNT)"
+		}
+		return errors.New(strings.TrimSpace(msg))
 	}
 	return nil
 }

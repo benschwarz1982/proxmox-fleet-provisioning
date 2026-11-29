@@ -10,7 +10,7 @@ func env(overrides map[string]string) func(string) string {
 		"PVE_HOSTNAME": "pve-node14", "PVE_STATIC_IP": "192.0.2.34/24", "ILO_URL": "https://ilo.example.com:4414",
 		"ILO_USER": "admin", "ILO_PASSWORD": "ilo-pw", "PVE_ROOT_PASSWORD": "correct horse",
 		"PVE_GATEWAY": "192.0.2.1", "PVE_DNS": "198.51.100.10", "PVE_DOMAIN": "example.internal",
-		"PVE_MAILTO": "admin@example.internal", "AZURE_STORAGE_ACCOUNT": "stisos", "AZURE_SAS_TOKEN": "?sv=x&sig=y",
+		"PVE_MAILTO": "admin@example.internal", "AZURE_STORAGE_ACCOUNT": "stisos", "AZURE_SAS_TOKEN": "?se=2027-05-31&sp=cw&spr=https&sv=2026-04-06&sr=c&sig=abc%2Bdef%3D",
 	}
 	for k, v := range overrides {
 		base[k] = v
@@ -25,7 +25,7 @@ func TestDefaults(t *testing.T) {
 	}
 	if c.ISOBaseURL != DefaultISOBaseURL || c.Major != 9 || c.Keyring != DefaultKeyring || c.Container != "iso" ||
 		c.Timezone != "Europe/Zurich" || c.Keyboard != "de-ch" || c.Country != "ch" || c.NICIndex != 1 ||
-		c.DiskModel != "Samsung SSD 870 QVO 1TB" || c.ISOName != "" || c.SASToken != "sv=x&sig=y" {
+		c.DiskModel != "Samsung SSD 870 QVO 1TB" || c.ISOName != "" || c.SASToken != "se=2027-05-31&sp=cw&spr=https&sv=2026-04-06&sr=c&sig=abc%2Bdef%3D" {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 	if c.FQDN() != "pve-node14.example.internal" || c.IP() != "192.0.2.34" || c.ILOURL != "https://ilo.example.com:4414" {
@@ -70,6 +70,11 @@ func TestInvalid(t *testing.T) {
 		{"AZURE_CONTAINER": "ab"},
 		{"AZURE_CONTAINER": strings.Repeat("a", 64)},
 		{"AZURE_SAS_TOKEN": "sv=x&sig=y z"},
+		{"AZURE_SAS_TOKEN": "?"},
+		{"AZURE_SAS_TOKEN": "sv=se=2027-05-31&sp=cw&spr=https&sv=2026-04-06&sr=c&sig=abc"},
+		{"AZURE_SAS_TOKEN": "se=2027-05-31&sp=cw&sv=2026-04-06&sr=c"},
+		{"AZURE_SAS_TOKEN": "se=2027-05-31&sp=r&sv=2026-04-06&sr=c&sig=abc"},
+		{"AZURE_SAS_TOKEN": `"se=2027-05-31&sp=cw&sv=2026-04-06&sr=c&sig=abc"`},
 		{"PROXMOX_ISO_BASE_URL": "http://mirror.example/iso"},
 		{"PROXMOX_MAJOR": "nine"},
 		{"PVE_NIC_INDEX": "0"},
@@ -92,6 +97,8 @@ func TestAccepted(t *testing.T) {
 		{"PVE_ROOT_PASSWORD": strings.Repeat("x", 256)},
 		{"PROXMOX_ISO_BASE_URL": "https://mirror.example/iso"},
 		{"AZURE_CONTAINER": "a-b"},
+		{"AZURE_SAS_TOKEN": "se=2027-05-31&sp=w&sv=2026-04-06&sr=c&rscc=max-age%3D3600&sig=a%2Fb%3D"},
+		{"AZURE_SAS_TOKEN": "si=policy&sv=2026-04-06&sr=c&sig=abc"},
 		{"AZURE_CONTAINER": strings.Repeat("a", 63)},
 	} {
 		if _, err := Load(env(tc)); err != nil {

@@ -131,8 +131,10 @@ func Load(getenv func(string) string) (*Config, error) {
 			fail("%s must be an IP address, got %q", name, v)
 		}
 	}
-	if strings.ContainsFunc(c.SASToken, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
-		fail("AZURE_SAS_TOKEN must not contain whitespace or control characters")
+	if getenv("AZURE_SAS_TOKEN") != "" {
+		if err := checkSAS(c.SASToken); err != nil {
+			fail("AZURE_SAS_TOKEN %v - use the token exactly as \"az storage container generate-sas\" prints it", err)
+		}
 	}
 	if c.StorageAccount != "" && !accountRE.MatchString(c.StorageAccount) {
 		fail("AZURE_STORAGE_ACCOUNT must be 3-24 lowercase letters or digits")
@@ -240,4 +242,47 @@ func (c *Config) loadRelease(getenv func(string) string) []error {
 		}
 	}
 	return errs
+}
+
+// checkSAS catches tokens that were mangled while copying them: Azure only
+// answers those with a bare 403 after the ISO has been downloaded. Errors
+// name fields, never values (logs may be public).
+func checkSAS(token string) error {
+	if token == "" {
+		return errors.New("is empty")
+	}
+	if strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r == 0x7f || r == '"' || r == '\'' }) {
+		return errors.New("must not contain whitespace, control characters or quotes")
+	}
+	q, err := url.ParseQuery(token)
+	if err != nil {
+		return errors.New("is not a valid query string")
+	}
+	for k, v := range q {
+		if len(v) > 1 {
+			return fmt.Errorf("sets %q twice", k)
+		}
+	}
+	// Fields with a fixed syntax never contain "=": one that does got an
+	// extra prefix, e.g. "sv=se=...".
+	for _, k := range []string{"se", "sp", "sv", "sr", "spr", "st"} {
+		if strings.Contains(q.Get(k), "=") {
+			return fmt.Errorf("has a malformed %q (an extra prefix like \"sv=se=...\"?)", k)
+		}
+	}
+	for _, k := range []string{"sig", "sv"} {
+		if q.Get(k) == "" {
+			return fmt.Errorf("lacks %q", k)
+		}
+	}
+	// A stored access policy (si) may supply expiry and permissions.
+	if q.Get("si") == "" {
+		if q.Get("se") == "" {
+			return errors.New(`lacks "se"`)
+		}
+		if !strings.ContainsAny(q.Get("sp"), "cw") {
+			return errors.New("needs the create or write permission")
+		}
+	}
+	return nil
 }
