@@ -13,11 +13,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/blob"
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/config"
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/provision"
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/redfish"
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/release"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/blob"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/config"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/provision"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/redfish"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/release"
 )
 
 func logf(format string, args ...any) { fmt.Fprintf(os.Stdout, format+"\n", args...) }

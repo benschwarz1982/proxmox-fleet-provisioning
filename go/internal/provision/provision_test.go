@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/blob"
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/config"
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/redfish"
-	"github.com/benschwarz1982/proxmox-fleet-provisioning/go/internal/release"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/blob"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/config"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/redfish"
+	"github.com/modul-i-ch-190/proxmox-fleet-provisioning/go/internal/release"
 )
 
 var stock = []byte("stock iso bytes")
