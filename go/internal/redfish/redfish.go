@@ -172,6 +172,8 @@ type Collection struct {
 type VirtualMedia struct {
 	Inserted bool   `json:"Inserted"`
 	Image    string `json:"Image"`
+	// ConnectedVia is "Applet" while an iLO Remote Console holds the drive.
+	ConnectedVia string `json:"ConnectedVia"`
 }
 
 // EthernetInterface holds the NIC's MAC.
