@@ -381,18 +381,25 @@ func (r *Runner) buildISO(ctx context.Context, isoName string) error {
 
 // clearOverride disables the boot override and reads it back (a 2xx alone
 // may be a queued change).
+// clearOverride disables the boot override and confirms it by reading it
+// back. The state decides, not the PATCH answer: iLO may apply a PATCH whose
+// answer times out, and then refuses every further one with HTTP 400.
 func (r *Runner) clearOverride(ctx context.Context) error {
-	if err := r.ILO.Patch(ctx, redfish.System, map[string]any{"Boot": redfish.Boot{OverrideEnabled: "Disabled"}}); err != nil {
-		return err
+	if sys, err := r.system(ctx); err == nil && sys.Boot.OverrideEnabled == "Disabled" {
+		return nil
 	}
+	patchErr := r.ILO.Patch(ctx, redfish.System, map[string]any{"Boot": redfish.Boot{OverrideEnabled: "Disabled"}})
 	sys, err := r.system(ctx)
+	if err == nil && sys.Boot.OverrideEnabled == "Disabled" {
+		return nil
+	}
+	if patchErr != nil {
+		return patchErr
+	}
 	if err != nil {
 		return err
 	}
-	if sys.Boot.OverrideEnabled != "Disabled" {
-		return fmt.Errorf("read back BootSourceOverrideEnabled=%s", sys.Boot.OverrideEnabled)
-	}
-	return nil
+	return fmt.Errorf("read back BootSourceOverrideEnabled=%s", sys.Boot.OverrideEnabled)
 }
 
 // abort tries to clear the override after a failure, so a later reboot does
