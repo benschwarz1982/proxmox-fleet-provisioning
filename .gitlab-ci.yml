@@ -22,60 +22,53 @@ variables:
     description: "Full iLO base URL incl. scheme+port, e.g. https://ilo.example.com:4415 - CHANGE before running, this placeholder does not resolve."
     value: "https://ilo.example.com:0"
 
-.python:
-  image: python:3.15.2-slim-trixie@sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5
+.go:
+  image: golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee
   variables:
-    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+    GOPATH: "$CI_PROJECT_DIR/.cache/go"
+    GOCACHE: "$CI_PROJECT_DIR/.cache/go-build"
   cache:
     key:
-      files: [requirements-dev.txt]
-    paths: [.cache/pip]
-  before_script:
-    - pip install -r requirements-dev.txt
+      files: [go/go.sum]
+    paths: [.cache/]
 
 validate:lint:
-  extends: .python
   stage: validate
+  image: golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481
   script:
-    - ruff check --output-format=gitlab --output-file=gl-code-quality-report.json . || { ruff check --output-format=concise .; exit 1; }
-    - ruff format --check .
+    - cd go
+    - go mod tidy -diff
+    - golangci-lint run --output.code-climate.path=../gl-code-quality-report.json --output.text.path=stdout ./...
   artifacts:
     when: always
     reports:
       codequality: gl-code-quality-report.json
 
 validate:test:
-  extends: .python
+  extends: .go
   stage: validate
   script:
-    # The tests need gpg/gpgv/openssl; with CI=true (set by GitLab) they fail
-    # instead of being skipped if a tool is missing.
-    - apt-get update && apt-get install -y --no-install-recommends gnupg gpgv openssl
-    - pytest --junitxml=report.xml
-  artifacts:
-    when: always
-    reports:
-      junit: report.xml
+    - go -C go test -race ./...
 
 build:image:
   stage: build
-  image: docker:29.10.1@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0
+  image: docker:29.10.1@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
   services:
-    - docker:29.10.1-dind@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0
+    - docker:29.10.1-dind@sha256:788c403e819858c41171119a6fa32ac79431d3ea5b50596a9712a5a7db5a1679
+  # Tagged with the commit: the deploy job runs exactly this pipeline's
+  # pvefleetctl (it holds the fleet credentials), never one another
+  # branch pushed in the meantime.
   script:
-    - docker build -t "$CI_REGISTRY_IMAGE:latest" .
+    - docker build -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" go
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    - docker push "$CI_REGISTRY_IMAGE:latest"
-  rules:
-    - changes:
-        - Dockerfile
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
 
 deploy:pve:
   stage: deploy
-  image: "$CI_REGISTRY_IMAGE:latest"
+  image: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
   timeout: 45m
   script:
-    - python3 provision.py
+    - pvefleetctl provision
   rules:
     - if: '$PVE_HOSTNAME && $PVE_STATIC_IP && $ILO_URL'
       when: manual

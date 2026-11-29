@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/benschwarz1982/proxmox-fleet-provisioning/actions/workflows/ci.yml"><img src="https://github.com/benschwarz1982/proxmox-fleet-provisioning/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/python-3.15-blue.svg" alt="Python 3.15">
+  <img src="https://img.shields.io/badge/go-1.27-blue.svg" alt="Go 1.27">
   <img src="https://img.shields.io/badge/Proxmox%20VE-9.x-orange.svg" alt="Proxmox VE 9.x">
 </p>
 
@@ -46,20 +46,21 @@ reboots the host into a fully unattended installation.
 - **Safe by default** - hardware model check, blocked iLO ports, no
   plaintext root password in the ISO, no secrets or infrastructure details
   in the repository or in public logs.
-- **Minimal footprint** - one stdlib-only Python script plus a slim
-  container image; no Azure CLI, no extra Python packages at runtime.
+- **Minimal footprint** - one static Go binary (`pvefleetctl`) in a slim
+  Debian image next to `proxmox-auto-install-assistant`; no Azure CLI, no
+  gpg or openssl needed.
 
 ## How it works
 
 ```mermaid
 flowchart LR
     A[Run workflow] --> B[Resolve latest signed<br/>Proxmox VE release]
-    B --> C[iLO: check model,<br/>set boot override]
-    C --> D[Render answer.toml<br/>with live NIC MAC]
+    B --> C[iLO: check model,<br/>read NIC MAC]
+    C --> D[Render answer.toml]
     D --> E{Custom ISO<br/>cached?}
     E -- no --> F[Build ISO from verified<br/>stock ISO, upload to Blob]
     E -- yes --> G
-    F --> G[iLO: mount ISO,<br/>power-cycle]
+    F --> G[iLO: set boot override,<br/>mount ISO, power-cycle]
     G --> H[Clear boot override<br/>after ~5 min]
     H --> I[Installer finishes<br/>on its own]
 ```
@@ -67,18 +68,19 @@ flowchart LR
 1. **Release** - fetch `SHA256SUMS` + `SHA256SUMS.asc` from
    `enterprise.proxmox.com`, verify the signature with the Proxmox release
    key and pick the newest `proxmox-ve_9.x-y.iso` (fallback: the last known
-   release built into `provision.py`).
-2. **Prepare the server** - verify the hardware model, set a persistent
-   boot override to the virtual CD and move stale disk boot entries to the
-   end of the boot order.
-3. **Answer file** - render `answer.toml.template` with the run's values,
+   release built into `pvefleetctl`).
+2. **Check the server** - verify the hardware model and read the MAC of
+   the cabled NIC. Nothing on the server is changed yet.
+3. **Answer file** - render the answer file template with the run's values,
    the live NIC MAC and a SHA-512-crypt hash of the root password.
 4. **Custom ISO** - reuse `<hostname>-pve<release>-<hash>.iso` from Azure
    Blob if it exists; otherwise take the stock ISO (from the Blob mirror,
    else from Proxmox), verify its SHA-256, embed the answer file with
    `proxmox-auto-install-assistant` and upload the result.
-5. **Install** - mount the ISO via Redfish virtual media and power-cycle the
-   host. After ~5 minutes the job clears the boot override and ends; the
+5. **Install** - set a persistent boot override to the virtual CD, move
+   stale disk boot entries to the end of the boot order, mount the ISO via
+   Redfish virtual media and power-cycle the host. If any of this fails,
+   the boot override is cleared again. After ~5 minutes the job clears the boot override and ends; the
    installation completes on the host by itself (~15-25 minutes).
 
 ## Requirements
@@ -163,7 +165,7 @@ in public logs.
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | push to `main`, pull requests | `lint` (ruff), `test` (pytest), `build-image` |
+| `ci.yml` | push to `main`, pull requests | `lint` (golangci-lint, `go mod tidy`), `test` (`go test -race`), `build-image` (incl. smoke test) |
 | `deploy-pve.yml` | manual (**Run workflow**) | `deploy` in environment `pve-fleet` |
 
 - Start one run per server. Runs against different servers can run in
@@ -175,9 +177,9 @@ in public logs.
 
 ### GitLab CI (alternative)
 
-`.gitlab-ci.yml` provides the same flow: `validate` (`validate:lint`,
-`validate:test` with code-quality and JUnit reports) → `build` (pushes the
-image to the project registry when the `Dockerfile` changes) → `deploy`.
+`.gitlab-ci.yml` provides the same flow: `validate` (`validate:lint` with a
+code-quality report, `validate:test`) → `build` (pushes the image, tagged
+with the commit SHA, to the project registry) → `deploy` (runs that image).
 
 1. **Settings → CI/CD → Variables** - add the fleet-wide settings; secrets
    as **masked + protected**.
@@ -191,19 +193,21 @@ image to the project registry when the `Dockerfile` changes) → `deploy`.
 major version. The stock ISO is mirrored to the Blob container under its
 original name (e.g. `proxmox-ve_9.3-1.iso`). Proxmox throttles downloads
 from cloud IP ranges, so if a hosted runner can't fetch a new release, seed
-the mirror once from another network after checking the file against
-`SHA256SUMS`:
+the mirror once from another network. `pvefleetctl release` prints the
+release a run would use with its verified SHA-256 (from the image, so the
+Proxmox key is in place); check the download against it:
 
 ```sh
+docker run --rm pvefleetctl:ci pvefleetctl release
+sha256sum proxmox-ve_<version>.iso
 az storage blob upload --account-name <account> --container-name iso \
   --name proxmox-ve_<version>.iso --file proxmox-ve_<version>.iso --account-key <key>
 ```
 
-If even `SHA256SUMS` can't be fetched, runs fall back to
-`FALLBACK_ISO_NAME`/`FALLBACK_ISO_SHA256` in `provision.py`; bump both
-together to move the fallback. A new **major** version (e.g. 10) requires
-updating `PROXMOX_MAJOR`, the `Dockerfile` (Debian/Proxmox repository) and
-the fallback together.
+If even `SHA256SUMS` can't be fetched, runs fall back to `release.Fallback`
+in `go/internal/release/release.go`; bump name and SHA-256 together. A new
+**major** version (e.g. 10) requires updating `PROXMOX_MAJOR`,
+`go/Dockerfile` (Debian/Proxmox repository) and the fallback together.
 
 **Cleanup** - every config change or release produces a new custom ISO;
 old ones (and old stock ISOs) are not deleted automatically. Remove them
@@ -222,15 +226,17 @@ needed for that command and is never stored in the pipeline.
 - **Least-privilege storage access** - the pipeline only holds a
   create+write SAS token for one container.
 - **Verified downloads** - `SHA256SUMS` must carry a valid signature from
-  the Proxmox release key; every ISO is checked against it.
+  the Proxmox release key; every ISO is checked against it. Only the iLO
+  connection skips certificate checks (self-signed); Azure and Proxmox are
+  verified, so the SAS token never goes over an unverified connection.
 - **Guard rails** - `https://` is enforced for iLO and Proxmox URLs, the
   hardware model is checked before anything is changed, and
   `ILO_BLOCKED_PORTS` protects non-Proxmox systems.
 - **Public logs** - the deploy job masks hostname, IP and iLO host, and the
   anonymous ISO URL is never logged.
 - **Supply chain** - actions and base images are pinned by commit SHA /
-  digest, workflows run with `contents: read`, and the Proxmox key is
-  fetched with a pinned checksum.
+  digest, workflows run with `contents: read`, the Proxmox key is fetched
+  with a pinned checksum, and the container runs as an unprivileged user.
 - **Deployment control** - the `pve-fleet` environment only accepts `main`
   and can require an approval before every reinstall.
 
@@ -242,9 +248,10 @@ reports them) instead of the serial number. This avoids waiting for iLO's
 drive inventory, which is only populated a while after power-on.
 
 **Persistent boot override.** A server may still carry a previous
-installation whose UEFI entry comes first in the boot order. The script
-therefore sets `BootSourceOverrideEnabled=Continuous` to `Cd` before any
-reboot and verifies it twice.
+installation whose UEFI entry comes first in the boot order.
+`pvefleetctl` therefore sets `BootSourceOverrideEnabled=Continuous` to `Cd`
+before the reboot and verifies it twice. It is set only once the ISO is
+ready, and cleared again if a later step fails.
 
 **Disk entries moved last.** If the virtual media isn't ready in time, the
 firmware can silently fall back to the boot order and start the old system.
@@ -266,7 +273,7 @@ The ISO stays mounted because the running installer still reads from it.
 
 - The disk filter matches every disk of that model - fine for servers with
   exactly one system disk; otherwise use a more specific filter (e.g.
-  `ID_SERIAL_SHORT`) in `answer.toml.template`.
+  `ID_SERIAL_SHORT`) in `go/internal/answer/answer.toml.tmpl`.
 - Only one DNS resolver can be set in `answer.toml`.
 - The virtual media has to be ejected manually after the installation (or
   by the next run); a later fallback boot from it would reinstall.
@@ -274,23 +281,28 @@ The ISO stays mounted because the running installer still reads from it.
 
 ## Development
 
+Requires Go 1.27 (see `go/go.mod`):
+
 ```sh
-python3.15 -m venv .venv && . .venv/bin/activate
-pip install -r requirements-dev.txt
-ruff check . && ruff format --check .
-pytest
+cd go
+go test -race ./...
+golangci-lint run ./...
+docker build -t pvefleetctl:dev .
 ```
 
 | Path | Purpose |
 |---|---|
-| `provision.py` | The provisioning script (stdlib only) |
-| `answer.toml.template` | Proxmox auto-install answer file template |
-| `Dockerfile` | CI image: `python:3.15-slim-trixie` + `gpgv`, `openssl`, `xorriso`, `proxmox-auto-install-assistant` |
-| `tests/` | Unit tests: release selection, signature check (throwaway GPG keys), config validation, password hashing, ISO naming |
-| `pyproject.toml`, `requirements-dev.txt` | ruff/pytest settings and pinned tool versions |
+| `go/cmd/pvefleetctl` | Entry point (`provision`, `release`, `version`) |
+| `go/internal/provision` | The provisioning flow and boot override handling |
+| `go/internal/redfish` | Minimal iLO Redfish client |
+| `go/internal/release` | Stock ISO selection, `SHA256SUMS` signature check |
+| `go/internal/answer` | Answer file template (embedded) and ISO naming |
+| `go/internal/cryptpw` | SHA-512-crypt for `root-password-hashed` |
+| `go/internal/blob`, `go/internal/config` | Azure Blob transfers, settings |
+| `go/Dockerfile` | CI image: `debian:trixie-slim` + `xorriso`, `proxmox-auto-install-assistant` and the binary |
 
-Tests that need `gpg`, `gpgv` or `openssl` are skipped locally if a tool is
-missing, but always run in CI.
+The tests use fake iLO, Blob and download servers, throwaway OpenPGP keys
+and, if installed, `openssl` to cross-check the password hashes.
 
 ## License
 

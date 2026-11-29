@@ -1,0 +1,27 @@
+version: "2"
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - nolintlint
+    - revive
+    - unconvert
+    - usestdlibvars
+  settings:
+    gosec:
+      excludes:
+        - G204 # runs proxmox-auto-install-assistant with fixed arguments
+        - G304 # reads the keyring path the operator configures
+        - G402 # iLO uses a self-signed certificate
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [gosec] # fixed test credentials and servers
+formatters:
+  enable:
+    - gofmt
+    - goimports

@@ -18,36 +18,35 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          python-version: "3.15" # same as the CI image
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
-      - run: ruff check --output-format=github .
-      - run: ruff format --check .
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: go mod tidy
+        run: go -C go mod tidy -diff
+      # Built from the pinned module version: no third-party action needed.
+      - name: golangci-lint
+        run: go -C go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
 
   test:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          python-version: "3.15"
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - run: pip install -r requirements-dev.txt
-      # gpg/gpgv/openssl come with the runner image. With CI=true (set by
-      # GitHub) the tests that need them never skip - they fail if missing.
-      - run: pytest
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      # openssl (runner image) cross-checks the password hashing.
+      - name: go test
+        run: go -C go test -race ./...
 
   build-image:
     runs-on: ubuntu-26.04
@@ -58,14 +57,18 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Build only (no registry): deploy-pve.yml builds the same image itself,
-      # this just catches a broken Dockerfile early and warms the shared cache.
+      # this just catches a broken image early and warms the shared cache.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           # No build-record artifact: nobody uses it, and artifacts of a
           # public repository are downloadable by any GitHub user.
           DOCKER_BUILD_RECORD_UPLOAD: false
         with:
-          context: .
+          context: go
+          load: true
           push: false
-          cache-from: type=gha,scope=pve-provisioner
-          cache-to: type=gha,scope=pve-provisioner,mode=max,ignore-error=true
+          tags: pvefleetctl:ci
+          cache-from: type=gha,scope=pvefleetctl
+          cache-to: type=gha,scope=pvefleetctl,mode=max,ignore-error=true
+      - name: Smoke test
+        run: docker run --rm pvefleetctl:ci sh -c 'pvefleetctl version && proxmox-auto-install-assistant --version'
