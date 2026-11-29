@@ -37,6 +37,7 @@ type fake struct {
 	setFails    bool // PATCH to Continuous is refused
 	orderFails  bool // PATCH of BootOrder is refused
 	clearFails  int  // PATCHes to Disabled that fail with 400 first
+	clearSticky bool // the first PATCH to Disabled applies but answers 400, as do all later ones
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +58,12 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Boot.Order != nil && f.orderFails {
 			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if in.Boot.OverrideEnabled == "Disabled" && f.clearSticky {
+			f.boot.OverrideEnabled = "Disabled"
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"@Message.ExtendedInfo":[{"MessageId":"iLO.2.25.InternalErrorWithParam"}]}}`))
 			return
 		}
 		if in.Boot.OverrideEnabled == "Disabled" && f.clearFails > 0 {
@@ -254,6 +261,18 @@ func TestRunReportsUnclearedOverride(t *testing.T) {
 	err := setup(t, f).Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "clear it in iLO NOW") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// Seen on a real iLO 5: the clearing PATCH timed out but was applied, and
+// every further PATCH got HTTP 400. The read-back state decides.
+func TestRunAcceptsClearedOverrideDespitePatchError(t *testing.T) {
+	f := &fake{model: Model, power: "On", clearSticky: true}
+	if err := setup(t, f).Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if f.boot.OverrideEnabled != "Disabled" {
+		t.Fatalf("override left at %s", f.boot.OverrideEnabled)
 	}
 }
 
